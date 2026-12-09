@@ -15,6 +15,8 @@
   --green-text: #248a3d;
   --orange-text: #c93400;
   --red-text: #d70015;
+  --yellow-text: #8a6400; /* 5.4:1 on white */
+  --yellow: #ffcc00;
   --green: #34c759;
   --orange: #ff9500;
   --red: #ff3b30;
@@ -46,6 +48,8 @@
     --green-text: #30d158;
     --orange-text: #ff9f0a;
     --red-text: #ff453a;
+    --yellow-text: #ffd60a;
+    --yellow: #ffd60a;
     --green: #30d158;
     --orange: #ff9f0a;
     --red: #ff453a;
@@ -503,6 +507,53 @@ button {
   transform: scale(0.9);
 }
 
+/* Slides away while scrolling down so it never sits on top of content. */
+.fab.away {
+  transform: translateY(calc(100% + 40px));
+  opacity: 0;
+  pointer-events: none;
+  transition: transform 0.25s var(--ease), opacity 0.2s;
+}
+
+/* ---------- debt cards ---------- */
+.debt-card {
+  position: relative;
+  overflow: hidden;
+}
+.debt-card::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 5px;
+  background: var(--accent);
+}
+.debt-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-2);
+  text-transform: uppercase;
+  letter-spacing: 0.2px;
+  margin: 20px 4px 8px;
+}
+.debt-group:first-child {
+  margin-top: 4px;
+}
+.debt-group .dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 5px;
+  background: var(--accent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fab.away {
+    transition: none;
+  }
+}
+
 /* ---------- tab bar ---------- */
 .tabbar {
   position: fixed;
@@ -612,6 +663,10 @@ button {
 .pill.red {
   color: var(--red-text);
   background: color-mix(in srgb, var(--red) 14%, transparent);
+}
+.pill.yellow {
+  color: var(--yellow-text);
+  background: color-mix(in srgb, var(--yellow) 20%, transparent);
 }
 .pill.gray {
   color: var(--text-2);

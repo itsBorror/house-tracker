@@ -142,9 +142,28 @@ const TABS: { id: Tab; label: string; icon: typeof House }[] = [
   { id: 'workers', label: 'Workers', icon: Users },
 ]
 
+/** True while the user scrolls down; false when scrolling up or near the top/bottom. */
+function useScrollingDown() {
+  const [down, setDown] = useState(false)
+  useEffect(() => {
+    let last = window.scrollY
+    const onScroll = () => {
+      const y = window.scrollY
+      const atEnd = y < 40 || window.innerHeight + y >= document.documentElement.scrollHeight - 40
+      if (atEnd) setDown(false)
+      else if (Math.abs(y - last) > 6) setDown(y > last)
+      last = y
+    }
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => window.removeEventListener('scroll', onScroll)
+  }, [])
+  return down
+}
+
 function Shell() {
   const [tab, setTab] = useState<Tab>(() => (sessionStorage.getItem('ht:tab') as Tab) || 'home')
   const nav = useNav()
+  const scrollingDown = useScrollingDown()
   useEffect(() => {
     sessionStorage.setItem('ht:tab', tab)
     window.scrollTo(0, 0)
@@ -164,7 +183,7 @@ function Shell() {
         {tab === 'work' && <Work />}
         {tab === 'workers' && <Workers />}
       </main>
-      <button className="fab" onClick={quickAdd} aria-label="Add expense">
+      <button className={`fab${scrollingDown ? ' away' : ''}`} onClick={quickAdd} aria-label="Add expense">
         <Plus size={30} strokeWidth={2.4} />
       </button>
       <nav className="tabbar">

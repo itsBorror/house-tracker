@@ -564,7 +564,7 @@ export function SearchBar({ value, onChange, placeholder = 'Search' }: { value: 
   )
 }
 
-export function Pill({ color, children }: { color: 'green' | 'orange' | 'red' | 'gray' | 'blue'; children: ReactNode }) {
+export function Pill({ color, children }: { color: 'green' | 'orange' | 'red' | 'yellow' | 'gray' | 'blue'; children: ReactNode }) {
   return <span className={`pill ${color}`}>{children}</span>
 }
 

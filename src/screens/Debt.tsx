@@ -18,7 +18,7 @@ import {
 } from '../components/ui'
 import { ExpenseRow } from '../components/ExpenseRow'
 import { remove, save, useRows } from '../lib/store'
-import { supplierStats, type MonthStatus, type SupplierMonth } from '../lib/calc'
+import { DEBT_STATUS_ORDER, supplierStats, type DebtStatus, type MonthStatus, type SupplierMonth, type SupplierStats } from '../lib/calc'
 import { dt, parseAmount } from '../lib/format'
 import { fmtDate, fmtMonth, monthFromKey, monthKey, today } from '../lib/dates'
 import type { Supplier, SupplierPurchase } from '../lib/types'
@@ -31,6 +31,13 @@ const STATUS: Record<MonthStatus, { label: string; color: 'green' | 'orange' | '
   due_soon: { label: 'Due soon', color: 'orange' },
   due: { label: 'Due now', color: 'orange' },
   late: { label: 'Late', color: 'red' },
+}
+
+/** Debt-level status: red = nothing paid, yellow = paying, green = paid off. */
+export const DEBT_STATUS: Record<DebtStatus, { label: string; group: string; color: 'red' | 'yellow' | 'green'; accent: string; text: string }> = {
+  unpaid: { label: 'Not paid', group: 'Not paid yet', color: 'red', accent: 'var(--red)', text: 'var(--red-text)' },
+  partial: { label: 'Paying', group: 'Paying', color: 'yellow', accent: 'var(--yellow)', text: 'var(--yellow-text)' },
+  paid: { label: 'Paid', group: 'Paid', color: 'green', accent: 'var(--green)', text: 'var(--green-text)' },
 }
 
 export function MonthPill({ status }: { status: MonthStatus }) {
@@ -56,8 +63,25 @@ function windowText(m: SupplierMonth) {
 
 export function Debt() {
   const nav = useNav()
-  const suppliers = useRows('suppliers').sort((a, b) => (a.created_at || '').localeCompare(b.created_at || ''))
+  const suppliers = useRows('suppliers')
+  const expenses = useRows('expenses')
+  const purchases = useRows('supplier_purchases')
   const setup = () => nav.openSheet(() => <SupplierSetupSheet />)
+
+  // Unpaid first, then paying, then paid. Inside a group: most left to pay first.
+  const sorted = useMemo(
+    () =>
+      suppliers
+        .map((s) => ({ s, st: supplierStats(s, expenses, purchases) }))
+        .sort(
+          (a, b) =>
+            DEBT_STATUS_ORDER[a.st.debtStatus] - DEBT_STATUS_ORDER[b.st.debtStatus] ||
+            b.st.remaining - a.st.remaining ||
+            (a.s.created_at || '').localeCompare(b.s.created_at || ''),
+        ),
+    [suppliers, expenses, purchases],
+  )
+
   return (
     <Page
       title="Debt"
@@ -75,39 +99,60 @@ export function Debt() {
           <Hint>You'll enter the total you owe and your monthly payment. The app reminds you from the 22nd to the 25th each month.</Hint>
         </>
       ) : (
-        suppliers.map((s) => <SupplierCard key={s.id} s={s} />)
+        sorted.map(({ s, st }, i) => {
+          const first = i === 0 || sorted[i - 1].st.debtStatus !== st.debtStatus
+          const meta = DEBT_STATUS[st.debtStatus]
+          const count = first ? sorted.filter((x) => x.st.debtStatus === st.debtStatus).length : 0
+          return (
+            <div key={s.id}>
+              {first && (
+                <div className="debt-group" style={{ ['--accent' as string]: meta.accent }}>
+                  <span className="dot" aria-hidden />
+                  {meta.group} · {count}
+                </div>
+              )}
+              <SupplierCard s={s} st={st} />
+            </div>
+          )
+        })
       )}
     </Page>
   )
 }
 
-function SupplierCard({ s }: { s: Supplier }) {
+function SupplierCard({ s, st }: { s: Supplier; st: SupplierStats }) {
   const nav = useNav()
-  const st = useSupplierStats(s)
   const paidThisMonth = st.current.status === 'paid'
+  const meta = DEBT_STATUS[st.debtStatus]
   return (
-    <div className="card" style={{ marginBottom: 12 }}>
+    <div className="card debt-card" style={{ marginBottom: 12, ['--accent' as string]: meta.accent }}>
       <button style={{ width: '100%', textAlign: 'left', display: 'block' }} onClick={() => nav.push(<SupplierDetail id={s.id} />)} className="press">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <div style={{ fontSize: 20, fontWeight: 600 }}>{s.name}</div>
-          <span className="caption" style={{ color: 'var(--tint)' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+          <div style={{ fontSize: 20, fontWeight: 600, minWidth: 0 }}>{s.name}</div>
+          <span className="caption" style={{ color: 'var(--tint)', flexShrink: 0 }}>
             Details ›
           </span>
         </div>
-        <div className="caption" style={{ marginTop: 14 }}>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
+          <Pill color={meta.color}>{meta.label}</Pill>
+          {st.overpaid > 0.0005 && <Pill color="blue">Overpaid {dt(st.overpaid, { short: true })}</Pill>}
+        </div>
+        <div className="caption" style={{ marginTop: 12 }}>
           Remaining
         </div>
-        <div className="num" style={{ fontSize: 36, fontWeight: 700, letterSpacing: -0.5 }}>
+        <div className="num" style={{ fontSize: 36, fontWeight: 700, letterSpacing: -0.5, color: meta.text }}>
           {dt(st.remaining)}
         </div>
         <div style={{ margin: '12px 0 8px' }}>
-          <Progress value={st.progress} color="var(--green)" />
+          <Progress value={st.progress} color={meta.accent} />
         </div>
         <div style={{ fontSize: 15 }}>
           You've paid <b className="num">{dt(st.paid, { short: true })}</b> of <span className="num">{dt(st.owed, { short: true })}</span>
         </div>
         <div className="caption" style={{ marginTop: 2 }}>
-          {monthsLeftText(st.monthsLeft)}
+          {st.overpaid > 0.0005
+            ? `Fully paid · you paid ${dt(st.overpaid, { short: true })} more than you owed`
+            : monthsLeftText(st.monthsLeft)}
           {st.payoff ? ` · done around ${fmtMonth(st.payoff)}` : ''}
         </div>
       </button>
@@ -179,10 +224,18 @@ function SupplierDetailInner({
         <MiniStat label="Months left" value={st.monthsLeft == null ? '–' : String(st.monthsLeft)} />
       </div>
       <div className="card" style={{ marginTop: 12 }}>
-        <Progress value={st.progress} color="var(--green)" />
+        <div style={{ marginBottom: 10 }}>
+          <Pill color={DEBT_STATUS[st.debtStatus].color}>{DEBT_STATUS[st.debtStatus].label}</Pill>
+        </div>
+        <Progress value={st.progress} color={DEBT_STATUS[st.debtStatus].accent} />
         <div style={{ fontSize: 15, marginTop: 10 }}>
           You've paid {dt(st.paid, { short: true })} of {dt(st.owed, { short: true })} ({Math.round(st.progress)}%)
         </div>
+        {st.overpaid > 0.0005 && (
+          <div style={{ fontSize: 15, marginTop: 4, color: 'var(--tint)' }}>
+            Overpaid by {dt(st.overpaid)}. Check the payment history for a typo, or add the extra as a purchase on credit.
+          </div>
+        )}
         <div className="caption">
           {dt(s.monthly_payment)} per month · window day {s.window_start_day}–{s.window_end_day}
           {s.interest_rate ? ` · ${s.interest_rate}% interest/year` : ''}
