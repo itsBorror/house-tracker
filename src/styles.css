@@ -1579,3 +1579,28 @@ button {
 .timeline-day {
   margin-bottom: 18px;
 }
+
+/* Show/hide amounts (eye button) */
+.hero-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: -10px -10px -6px 0;
+}
+.eye-btn {
+  width: 44px;
+  height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-2);
+  border-radius: 22px;
+  flex-shrink: 0;
+}
+.eye-btn:active {
+  background: var(--fill, rgba(120, 120, 128, 0.16));
+}
+.hidden-amount {
+  letter-spacing: 2px;
+}

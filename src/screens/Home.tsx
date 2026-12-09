@@ -1,10 +1,11 @@
-import { AlertCircle, CalendarClock, CloudOff, FileText, Hammer, Images, Percent, Receipt, Settings as SettingsIcon, Wallet } from 'lucide-react'
+import { AlertCircle, CalendarClock, CloudOff, Eye, EyeOff, FileText, Hammer, Images, Percent, Receipt, Settings as SettingsIcon, Wallet } from 'lucide-react'
 import type { Tab } from '../App'
 import { CountUp, Empty, Page, Progress, Row, Skeleton, primeKeyboard, useNav } from '../components/ui'
 import { ExpenseRow } from '../components/ExpenseRow'
 import { useDashboard } from '../lib/useData'
 import { useRows, useStore } from '../lib/store'
 import { dt, num } from '../lib/format'
+import { HIDDEN, useHideAmounts } from '../lib/privacy'
 import { fmtDate, fmtMonthShort } from '../lib/dates'
 import { PaySupplierSheet } from './Debt'
 import { PayWorkerSheet } from './Workers'
@@ -17,6 +18,7 @@ export function Home({ goTo }: { goTo: (t: Tab) => void }) {
   const nav = useNav()
   const store = useStore()
   const d = useDashboard()
+  const [hidden, toggleHidden] = useHideAmounts()
   const expenses = useRows('expenses')
   const loading = !store.local && !store.lastSync && !d.hasAnyData && store.online
 
@@ -50,7 +52,7 @@ export function Home({ goTo }: { goTo: (t: Tab) => void }) {
             <div className="b-text">
               <b>{late ? `${supplier.name} payment is late` : `${supplier.name} payment ${stats.current.status === 'due' ? 'is due' : 'due soon'}`}</b>
               <span>
-                {dt(supplier.monthly_payment)} · {fmtDate(stats.current.windowStart)} to {fmtDate(stats.current.windowEnd)}
+                {hidden ? `${HIDDEN} DT` : dt(supplier.monthly_payment)} · {fmtDate(stats.current.windowStart)} to {fmtDate(stats.current.windowEnd)}
               </span>
             </div>
             <button
@@ -73,7 +75,7 @@ export function Home({ goTo }: { goTo: (t: Tab) => void }) {
           </div>
           <div className="b-text">
             <b>Pay {worker.name} this week</b>
-            <span>{dt(worker.weekly_payment)} weekly payment</span>
+            <span>{hidden ? `${HIDDEN} DT` : dt(worker.weekly_payment)} weekly payment</span>
           </div>
           <button
             className="btn small"
@@ -89,18 +91,25 @@ export function Home({ goTo }: { goTo: (t: Tab) => void }) {
       ))}
 
       <div className="card hero">
-        <div className="hero-label">Money needed to finish</div>
+        <div className="hero-head">
+          <div className="hero-label">Money needed to finish</div>
+          <button className="eye-btn" onClick={toggleHidden} aria-label={hidden ? 'Show amounts' : 'Hide amounts'} aria-pressed={hidden}>
+            {hidden ? <EyeOff size={20} /> : <Eye size={20} />}
+          </button>
+        </div>
         {loading ? (
           <Skeleton h={48} w="70%" style={{ margin: '8px 0' }} />
         ) : (
           <div className="hero-number">
-            <CountUp value={d.needed} format={(n) => num(n, true)} />
+            {hidden ? <span className="hidden-amount" aria-label="Hidden">{HIDDEN}</span> : <CountUp value={d.needed} format={(n) => num(n, true)} />}
             <small>DT</small>
           </div>
         )}
         <div className="caption">
           {d.needed > 0
-            ? `${dt(d.workLeft, { short: true })} of work left + ${dt(d.debtLeft, { short: true })} of supplier debt`
+            ? hidden
+              ? 'Work left + supplier debt'
+              : `${dt(d.workLeft, { short: true })} of work left + ${dt(d.debtLeft, { short: true })} of supplier debt`
             : d.hasAnyData
               ? 'Add tasks in Work and your supplier in Debt to see this.'
               : 'Start by adding your supplier, tasks and first expense.'}
@@ -111,9 +120,9 @@ export function Home({ goTo }: { goTo: (t: Tab) => void }) {
       </div>
 
       <div className="grid2">
-        <Stat label="Spent" icon={<Receipt size={13} />} color="var(--blue)" value={d.spent} onClick={() => goTo('expenses')} loading={loading} />
-        <Stat label="Debt left" icon={<Wallet size={13} />} color="var(--orange)" value={d.debtLeft} onClick={() => goTo('debt')} loading={loading} />
-        <Stat label="Work left" icon={<Hammer size={13} />} color="var(--indigo)" value={d.workLeft} onClick={() => goTo('work')} loading={loading} />
+        <Stat label="Spent" icon={<Receipt size={13} />} color="var(--blue)" value={d.spent} onClick={() => goTo('expenses')} loading={loading} hidden={hidden} />
+        <Stat label="Debt left" icon={<Wallet size={13} />} color="var(--orange)" value={d.debtLeft} onClick={() => goTo('debt')} loading={loading} hidden={hidden} />
+        <Stat label="Work left" icon={<Hammer size={13} />} color="var(--indigo)" value={d.workLeft} onClick={() => goTo('work')} loading={loading} hidden={hidden} />
         <button className="stat press" onClick={() => goTo('work')}>
           <span className="stat-label">
             <span className="icon-dot" style={{ background: 'var(--green)' }}>
@@ -197,6 +206,7 @@ function Stat({
   value,
   onClick,
   loading,
+  hidden,
 }: {
   label: string
   icon: React.ReactNode
@@ -204,6 +214,7 @@ function Stat({
   value: number
   onClick: () => void
   loading: boolean
+  hidden: boolean
 }) {
   return (
     <button className="stat press" onClick={onClick}>
@@ -217,7 +228,7 @@ function Stat({
         <Skeleton h={28} w="80%" />
       ) : (
         <span className="stat-value">
-          <CountUp value={value} format={(n) => num(n, true)} />
+          {hidden ? <span className="hidden-amount" aria-label="Hidden">{HIDDEN}</span> : <CountUp value={value} format={(n) => num(n, true)} />}
           <small>DT</small>
         </span>
       )}

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { CheckCircle2, HardHat, Phone, Plus } from 'lucide-react'
+import { CheckCircle2, Eye, EyeOff, HardHat, Phone, Plus } from 'lucide-react'
 import {
   AmountInput,
   Empty,
@@ -16,7 +16,9 @@ import {
 } from '../components/ui'
 import { ExpenseRow } from '../components/ExpenseRow'
 import { remove, save, useRows, useSettings } from '../lib/store'
-import { currentWeekKey, workerStats } from '../lib/calc'
+import { DEBT_STATUS_ORDER, currentWeekKey, workerStats, type WorkerStats } from '../lib/calc'
+import { DEBT_STATUS } from './Debt'
+import { HIDDEN, useHideAmounts } from '../lib/privacy'
 import { dt, parseAmount } from '../lib/format'
 import { WEEKDAYS, addDays, fmtDate, parseISODate, today } from '../lib/dates'
 import type { Worker } from '../lib/types'
@@ -38,19 +40,48 @@ function weeksText(n: number | null) {
   return `About ${n} week${n === 1 ? '' : 's'} left`
 }
 
+/** An amount, or dots while amounts are hidden. */
+function money(n: number | null | undefined, hidden: boolean, opts?: { short?: boolean }) {
+  return hidden ? `${HIDDEN} DT` : dt(n, opts)
+}
+
 export function Workers() {
   const nav = useNav()
   const { worker_payday } = useSettings()
-  const workers = useRows('workers').sort((a, b) => Number(b.active) - Number(a.active) || a.name.localeCompare(b.name))
+  const workers = useRows('workers')
+  const expenses = useRows('expenses')
+  const [hidden, toggleHidden] = useHideAmounts()
   const add = () => nav.openSheet(() => <WorkerSheet />)
+
+  // Same order as Debt: not paid yet, then paying, then paid. Inside a group:
+  // still working first, then most left to pay.
+  const sorted = useMemo(
+    () =>
+      workers
+        .map((w) => ({ w, st: workerStats(w, expenses, worker_payday) }))
+        .sort(
+          (a, b) =>
+            DEBT_STATUS_ORDER[a.st.debtStatus] - DEBT_STATUS_ORDER[b.st.debtStatus] ||
+            Number(b.w.active) - Number(a.w.active) ||
+            b.st.remaining - a.st.remaining ||
+            a.w.name.localeCompare(b.w.name),
+        ),
+    [workers, expenses, worker_payday],
+  )
+
   return (
     <Page
       title="Workers"
       right={
         workers.length > 0 && (
-          <button className="nav-btn" onClick={add} aria-label="Add worker">
-            <Plus size={26} />
-          </button>
+          <>
+            <button className="nav-btn" onClick={toggleHidden} aria-label={hidden ? 'Show amounts' : 'Hide amounts'} aria-pressed={hidden}>
+              {hidden ? <EyeOff size={22} /> : <Eye size={22} />}
+            </button>
+            <button className="nav-btn" onClick={add} aria-label="Add worker">
+              <Plus size={26} />
+            </button>
+          </>
         )
       }
     >
@@ -60,38 +91,58 @@ export function Workers() {
           <Hint>Weekly payments are due every {WEEKDAYS[worker_payday]}. You can change the day in Settings.</Hint>
         </>
       ) : (
-        workers.map((w) => <WorkerCard key={w.id} w={w} />)
+        sorted.map(({ w, st }, i) => {
+          const first = i === 0 || sorted[i - 1].st.debtStatus !== st.debtStatus
+          const meta = DEBT_STATUS[st.debtStatus]
+          const count = first ? sorted.filter((x) => x.st.debtStatus === st.debtStatus).length : 0
+          return (
+            <div key={w.id}>
+              {first && (
+                <div className="debt-group" style={{ ['--accent' as string]: meta.accent }}>
+                  <span className="dot" aria-hidden />
+                  {meta.group} · {count}
+                </div>
+              )}
+              <WorkerCard w={w} st={st} hidden={hidden} />
+            </div>
+          )
+        })
       )}
     </Page>
   )
 }
 
-function WorkerCard({ w }: { w: Worker }) {
+function WorkerCard({ w, st, hidden }: { w: Worker; st: WorkerStats; hidden: boolean }) {
   const nav = useNav()
-  const st = useWorkerStats(w)
   const paidWeek = st.paidThisWeek > 0
+  const meta = DEBT_STATUS[st.debtStatus]
   return (
-    <div className="card" style={{ marginBottom: 12, opacity: w.active ? 1 : 0.6 }}>
+    <div className="card debt-card" style={{ marginBottom: 12, opacity: w.active ? 1 : 0.6, ['--accent' as string]: meta.accent }}>
       <button className="press" style={{ width: '100%', textAlign: 'left', display: 'block' }} onClick={() => nav.push(<WorkerDetail id={w.id} />)}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
           <div style={{ minWidth: 0 }}>
             <div style={{ fontSize: 18, fontWeight: 600 }}>{w.name}</div>
             <div className="caption">{[w.trade, w.active ? null : 'Finished'].filter(Boolean).join(' · ') || 'Worker'}</div>
           </div>
+        </div>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
+          <Pill color={meta.color}>{meta.label}</Pill>
           {w.active && st.remaining > 0 && (paidWeek ? <Pill color="green">Paid this week</Pill> : <Pill color="orange">Due this week</Pill>)}
-          {st.remaining <= 0 && Number(w.agreed_total) > 0 && <Pill color="green">Fully paid</Pill>}
         </div>
-        <div style={{ margin: '14px 0 8px' }}>
-          <Progress value={st.progress} color="var(--green)" />
+        <div className="caption" style={{ marginTop: 12 }}>
+          Remaining
         </div>
-        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 15 }}>
-          <span>
-            Paid <b className="num">{dt(st.paid, { short: true })}</b>
-          </span>
-          <span className="muted num">{dt(st.remaining, { short: true })} left</span>
+        <div className="num" style={{ fontSize: 28, fontWeight: 700, letterSpacing: -0.4, color: meta.text }}>
+          {money(st.remaining, hidden)}
+        </div>
+        <div style={{ margin: '10px 0 8px' }}>
+          <Progress value={st.progress} color={meta.accent} />
+        </div>
+        <div style={{ fontSize: 15 }}>
+          Paid <b className="num">{money(st.paid, hidden, { short: true })}</b> of {money(w.agreed_total, hidden, { short: true })}
         </div>
         <div className="caption" style={{ marginTop: 2 }}>
-          {weeksText(st.weeksLeft)} · {dt(w.weekly_payment, { short: true })}/week
+          {weeksText(st.weeksLeft)} · {money(w.weekly_payment, hidden, { short: true })}/week
         </div>
       </button>
       {st.dueThisWeek && (
@@ -103,7 +154,7 @@ function WorkerCard({ w }: { w: Worker }) {
             nav.openSheet(() => <PayWorkerSheet worker={w} />)
           }}
         >
-          <CheckCircle2 size={20} /> Pay {dt(w.weekly_payment, { short: true })}
+          <CheckCircle2 size={20} /> {hidden ? 'Pay this week' : `Pay ${dt(w.weekly_payment, { short: true })}`}
         </button>
       )}
     </div>
@@ -120,6 +171,8 @@ function WorkerDetailInner({ w }: { w: Worker }) {
   const nav = useNav()
   const confirmDelete = useConfirmDelete()
   const st = useWorkerStats(w)
+  const meta = DEBT_STATUS[st.debtStatus]
+  const [hidden, toggleHidden] = useHideAmounts()
   const areas = useRows('areas')
   const area = areas.find((a) => a.id === w.area_id)
   return (
@@ -133,16 +186,24 @@ function WorkerDetailInner({ w }: { w: Worker }) {
         </button>
       }
     >
-      <div className="card">
-        <div className="caption">Remaining balance</div>
-        <div className="num" style={{ fontSize: 34, fontWeight: 700 }}>
-          {dt(st.remaining)}
+      <div className="card debt-card" style={{ ['--accent' as string]: meta.accent }}>
+        <div className="hero-head">
+          <div className="caption">Remaining balance</div>
+          <button className="eye-btn" onClick={toggleHidden} aria-label={hidden ? 'Show amounts' : 'Hide amounts'} aria-pressed={hidden}>
+            {hidden ? <EyeOff size={20} /> : <Eye size={20} />}
+          </button>
+        </div>
+        <div className="num" style={{ fontSize: 34, fontWeight: 700, color: meta.text }}>
+          {money(st.remaining, hidden)}
+        </div>
+        <div style={{ marginTop: 6 }}>
+          <Pill color={meta.color}>{meta.label}</Pill>
         </div>
         <div style={{ margin: '12px 0 8px' }}>
-          <Progress value={st.progress} color="var(--green)" />
+          <Progress value={st.progress} color={meta.accent} />
         </div>
         <div style={{ fontSize: 15 }}>
-          You've paid <b className="num">{dt(st.paid, { short: true })}</b> of {dt(w.agreed_total, { short: true })}
+          You've paid <b className="num">{money(st.paid, hidden, { short: true })}</b> of {money(w.agreed_total, hidden, { short: true })}
         </div>
         <div className="caption">
           {weeksText(st.weeksLeft)}
