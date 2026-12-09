@@ -18,10 +18,19 @@ export type SupplierMonth = {
   windowEnd: Date
 }
 
+export type DebtStatus = 'unpaid' | 'partial' | 'paid'
+
+/** Order on the Debt tab: unpaid first, then paying, then paid. */
+export const DEBT_STATUS_ORDER: Record<DebtStatus, number> = { unpaid: 0, partial: 1, paid: 2 }
+
 export type SupplierStats = {
   owed: number
   paid: number
   remaining: number
+  /** Paid beyond what is owed (0 when not overpaid). */
+  overpaid: number
+  /** unpaid = nothing paid yet, partial = paying, paid = nothing left. */
+  debtStatus: DebtStatus
   progress: number
   monthsLeft: number | null
   payoff: Date | null
@@ -94,10 +103,14 @@ export function supplierStats(
   if (!months.length) months.push(statusOf(thisKey))
   const current = months[0].key === thisKey ? months[0] : statusOf(thisKey)
 
+  const debtStatus: DebtStatus = remaining <= EPS ? 'paid' : paid <= EPS ? 'unpaid' : 'partial'
+
   return {
     owed,
     paid,
     remaining,
+    overpaid: Math.max(0, paid - owed),
+    debtStatus,
     progress: pct(paid, owed),
     monthsLeft,
     payoff: monthsLeft != null && monthsLeft > 0 ? addMonths(now, monthsLeft - (current.status === 'paid' ? 0 : 1)) : null,
