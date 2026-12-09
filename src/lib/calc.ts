@@ -132,6 +132,8 @@ export type WorkerStats = {
   weekKey: string
   paidThisWeek: number
   dueThisWeek: boolean
+  /** Same as Debt: unpaid = nothing paid yet, partial = paying, paid = nothing left. */
+  debtStatus: DebtStatus
   payments: Expense[]
 }
 
@@ -161,6 +163,7 @@ export function workerStats(w: Worker, allExpenses: Expense[], payday: number, n
     weekKey,
     paidThisWeek,
     dueThisWeek: w.active && started && remaining > EPS && paidThisWeek <= EPS && weekly > 0,
+    debtStatus: remaining <= EPS ? 'paid' : paid <= EPS ? 'unpaid' : 'partial',
     payments,
   }
 }
